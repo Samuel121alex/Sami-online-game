@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="om">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sami Online Game</title>
+    <script src="https://telegram.org"></script>
+    <style>
+        body { background-color: #0b6623; color: white; font-family: Arial, sans-serif; text-align: center; margin: 0; padding: 15px; }
+        .app-title { font-size: 26px; font-weight: bold; color: #f4c430; text-shadow: 2px 2px 4px rgba(0,0,0,0.5); margin-top: 10px; }
+        .wallet-box { background: rgba(0,0,0,0.6); padding: 10px; border-radius: 8px; margin-bottom: 15px; display: inline-block; font-size: 16px; border: 1px solid #f4c430; font-weight: bold; }
+        .game-container { position: relative; width: 340px; height: 340px; margin: 20px auto; }
+        
+        .center-card { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 70px; height: 100px; background: white; color: black; border-radius: 5px; box-shadow: 0px 4px 8px rgba(0,0,0,0.5); display: flex; justify-content: center; align-items: center; font-weight: bold; font-size: 26px; z-index: 10; }
+        
+        .outer-card { 
+            position: absolute; width: 65px; height: 75px; 
+            background: linear-gradient(135deg, #ff4d4d, #cc0000); 
+            border: 2px solid white; border-radius: 6px; 
+            display: flex; flex-direction: column; justify-content: space-between; align-items: center; 
+            font-weight: bold; font-size: 12px; color: white; padding: 4px; box-sizing: border-box;
+            overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+        }
+        .card-num { font-size: 16px; font-weight: bold; }
+        .card-name { font-size: 9px; background: rgba(0,0,0,0.5); width: 100%; border-radius: 3px; text-align: center; }
+
+        .number-selector, .withdraw-section { margin: 15px 0; background: rgba(0,0,0,0.3); padding: 10px; border-radius: 8px; }
+        select, input { padding: 8px; font-size: 15px; border-radius: 5px; font-weight: bold; margin: 5px; border: none; }
+        .btn { background-color: #f4c430; color: black; border: none; padding: 12px 24px; font-size: 16px; font-weight: bold; border-radius: 8px; cursor: pointer; box-shadow: 0px 4px 6px rgba(0,0,0,0.3); }
+        .btn-withdraw { background-color: #ffffff; color: black; padding: 8px 16px; font-size: 14px; margin-top: 5px; }
+    </style>
+</head>
+<body>
+
+    <div class="app-title">🎮 Sami Online Game 🎮</div>
+    <p style="margin: 5px 0 15px 0; font-size: 14px; color: #e0e0e0;">Seensan: 50 ETB | Badhaasa: 300 ETB</p>
+    
+    <div class="wallet-box">💰 Wallet Koo: <span id="coinBalance">0</span> ETB</div>
+
+    <div class="game-container" id="board">
+        <div class="center-card" id="centerCard">❓</div>
+    </div>
+
+    <div class="number-selector">
+        <label>🔢 Lakkoofsa kee filadhu (1-10): </label>
+        <select id="selectedNumber">
+            <option value="1">1</option> <option value="2">2</option> <option value="3">3</option> <option value="4">4</option> <option value="5">5</option>
+            <option value="6">6</option> <option value="7">7</option> <option value="8">8</option> <option value="9">9</option> <option value="10">10</option>
+        </select>
+        <br><br>
+        <button class="btn" id="actionBtn" onclick="buyTicket()">🎰 50 ETB Kaffali & Bitadhu</button>
+    </div>
+
+    <!-- Kutaa Qarshii Baafachuu (Withdrawal) -->
+    <div class="withdraw-section">
+        <h3>💰 Qarshii Baafadhu (Withdraw)</h3>
+        <input type="text" id="withdrawPhone" placeholder="Lakkoofsa Telebirr (09...)">
+        <input type="number" id="withdrawAmount" placeholder="Hanga Qarshii">
+        <button class="btn btn-withdraw" onclick="requestWithdraw()">💸 Baafachuu Gaafadhu</button>
+    </div>
+
+    <p id="statusText">Taphni eegalameera. Lakkoofsa kee bitadhu.</p>
+
+    <script>
+        const tg = window.Telegram.WebApp;
+        tg.expand();
+
+        const SERVER_URL = "https://onrender.com"; // URL Render kee asitti jijjiiri
+        let userId = tg.initDataUnsafe?.user?.id || "12345678"; 
+        let firstName = tg.initDataUnsafe?.user?.first_name || "Taphataa";
+
+        const board = document.getElementById('board');
+        const cardElements = {}; 
+
+        for (let i = 0; i < 10; i++) {
+            const angle = (i * 360 / 10) * (Math.PI / 180);
+            const x = 170 + 120 * Math.cos(angle) - 32.5; 
+            const y = 170 + 120 * Math.sin(angle) - 37.5; 
+            const card = document.createElement('div');
+            card.className = 'outer-card';
+            card.style.left = `${x}px`; card.style.top = `${y}px`;
+            card.style.transform = `rotate(${(i * 360 / 10) + 90}deg)`;
+            card.innerHTML = `<div class="card-num">${i + 1}</div><div class="card-name" id="name-slot-${i + 1}">---</div>`;
+            board.appendChild(card);
+            cardElements[i + 1] = card;
+        }
+
+        async function fetchWallet() {
+            try {
+                const response = await fetch(`${SERVER_URL}/api/wallet/${userId}`);
+                const data = await response.json();
+                document.getElementById('coinBalance').innerText = data.balance;
+            } catch (e) { console.log("Error wallet"); }
+        }
+
+        async function buyTicket() {
+            const num = document.getElementById('selectedNumber').value;
+            try {
+                const response = await fetch(`${SERVER_URL}/api/game/buy-ticket`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ userId: userId, chosenNumber: parseInt(num), telegramName: firstName })
+                });
+                const data = await response.json();
+
+                if (data.success) {
+                    document.getElementById('coinBalance').innerText = data.currentBalance;
+                    document.getElementById('statusText').innerText = `✅ Lakkoofsa ${num} bitatteetta! Hirmaattonni biroo akka guutan eegaa jirtu.`;
+                    updateCardsWithNames();
+                } else { tg.showAlert(`❌ Dogoggora: ${data.message}`); }
+            } catch (e) { tg.showAlert("Serveriin wal argachuu hin dandeenye!"); }
+        }
+
+        async function updateCardsWithNames() {
+            try {
+                const response = await fetch(`${SERVER_URL}/api/game/tickets`);
+                const data = await response.json();
+                
+                for (let i = 1; i <= 10; i++) {
+                    document.getElementById(`name-slot-${i}`).innerText = "---";
+                    cardElements[i].style.background = "linear-gradient(135deg, #ff4d4d, #cc0000)"; 
+                }
+                for (let num in data.tickets) {
+                    document.getElementById(`name-slot-${num}`).innerText = data.tickets[num];
+                    cardElements[num].style.background = "linear-gradient(135deg, #f4c430, #b8860b)"; 
+                }
+            } catch (e) { console.log("Error updates"); }
+        }
+
+        // Ofiin carraan yoo ba'u hubachuu
+        async function checkDrawStatus() {
+            try {
+                const response = await fetch(`${SERVER_URL}/api/game/status`);
+                const data = await response.json();
+                if (data.winningNumber) {
+                    document.getElementById('centerCard').innerText = data.winningNumber;
+                    document.getElementById('statusText').innerText = `🎰 Lakkoofsi 10n guutee Carraan Baheera! Carraa Bahe: Lakkoofsa ${data.winningNumber}\n🎉 Injifataa: ${data.winnerName} (+300 ETB)`;
+                    fetchWallet(); // Wallet maamilaa haaraa dubbisuu
+                }
+            } catch (e) { console.log("Error status"); }
+        }
+
+        // Qarshii baafachuu gaafachuu
+        async function requestWithdraw() {
+            const phone = document.getElementById('withdrawPhone').value;
+            const amount = document.getElementById('withdrawAmount').value;
+
+            if(!phone || !amount) return tg.showAlert("⚠️ Mee lakkoofsa bilbilaa fi hanga qarshii guuti!");
+
+            try {
+                const response = await fetch(`${SERVER_URL}/api/game/withdraw`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ userId: userId, phone: phone, amount: parseInt(amount), telegramName: firstName })
+                });
+                const data = await response.json();
+                if (data.success) {
+                    tg.showAlert(`✅ Gaaffiin kee ergameera!\nAdmin lakkoofsa ${phone} irratti ${amount} ETB siif erga.`);
+                    fetchWallet();
+                } else { tg.showAlert(`❌ Dogoggora: ${data.message}`); }
+            } catch (e) { tg.showAlert("Server error"); }
+        }
+
+        fetchWallet();
+        setInterval(updateCardsWithNames, 2000); 
+        setInterval(checkDrawStatus, 2000); // Ofiin carraan bahee jiraachuu check godha
+    </script>
+</body>
+</html>
